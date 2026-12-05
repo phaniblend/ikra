@@ -60,7 +60,7 @@
       background: var(--bg);
       color: var(--text-main);
       padding-top: calc(var(--safe-top) + 60px);
-      padding-bottom: calc(var(--safe-bottom) + 80px);
+      padding-bottom: calc(var(--safe-bottom) + 220px);
       min-height: 100vh;
       display: flex;
       flex-direction: column;
@@ -424,6 +424,89 @@
       padding-top: 12px;
     }
 
+    /* Thumb-Friendly Floating Footer at 70% from Top / 30% from Bottom */
+    #thumb-nav-footer {
+      position: fixed;
+      top: 70vh;
+      transform: translateY(-50%);
+      left: 0;
+      right: 0;
+      z-index: 95;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      padding: 0 20px;
+    }
+
+    .thumb-nav-pill {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 10px 18px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(245, 158, 11, 0.45);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45), 0 0 18px rgba(6, 78, 59, 0.3);
+    }
+
+    .thumb-btn {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s cubic-bezier(0.2, 0, 0, 1), background-color 0.15s ease;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+      touch-action: manipulation;
+    }
+
+    .thumb-btn:active {
+      transform: scale(0.91);
+    }
+
+    .thumb-btn.prev-btn {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .thumb-btn.next-btn {
+      background: linear-gradient(135deg, var(--primary-light), var(--primary));
+      color: #ffffff;
+      border: 1.5px solid var(--accent-gold);
+    }
+
+    .thumb-btn .chevron {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .thumb-btn .btn-sub {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      opacity: 0.85;
+      margin-top: 2px;
+    }
+
+    .word-counter-badge {
+      color: #fef08a;
+      font-size: 13px;
+      font-weight: 700;
+      min-width: 58px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
     .loader-wrap {
       display: flex;
       flex-direction: column;
@@ -620,6 +703,23 @@
     </div>
   </main>
 
+  <!-- Thumb-Friendly Footer Bar at 70% Top / 30% Bottom -->
+  <div id="thumb-nav-footer">
+    <div class="thumb-nav-pill">
+      <button class="thumb-btn prev-btn" id="thumb-prev-btn" aria-label="Previous Word">
+        <span class="chevron">&lsaquo;</span>
+        <span class="btn-sub">Prev</span>
+      </button>
+
+      <div class="word-counter-badge" id="word-nav-counter">1:1</div>
+
+      <button class="thumb-btn next-btn" id="thumb-next-btn" aria-label="Next Word">
+        <span class="chevron">&rsaquo;</span>
+        <span class="btn-sub">Next</span>
+      </button>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="surah-modal">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -754,6 +854,10 @@
     let currentSurahId = 1;
     let readAyahsMap = JSON.parse(localStorage.getItem('quran_read_ayahs') || '{}');
     
+    // Linear Word Sequence State for Prev / Next Controls
+    let allSurahWords = [];
+    let currentWordGlobalIndex = -1;
+
     // Audio Player Elements
     let fullAyahAudio = new Audio();
     let wordAudio = new Audio();
@@ -810,7 +914,6 @@
       const padW = String(wordPos).padStart(3, '0');
       const cacheKey = `${padS}_${padA}_${padW}`;
 
-      // Construct verified QuranWBW endpoint with mandatory version query param
       const targetUrl = `https://audios.quranwbw.com/words/${surahNum}/${padS}_${padA}_${padW}.mp3?version=2`;
       lastWordAudioSrc = targetUrl;
 
@@ -861,6 +964,10 @@
     const versesContainer = document.getElementById('verses-container');
     const loader = document.getElementById('loader');
 
+    const thumbPrevBtn = document.getElementById('thumb-prev-btn');
+    const thumbNextBtn = document.getElementById('thumb-next-btn');
+    const wordNavCounter = document.getElementById('word-nav-counter');
+
     const surahModal = document.getElementById('surah-modal');
     const surahTrigger = document.getElementById('surah-trigger');
     const closeModal = document.getElementById('close-modal');
@@ -896,8 +1003,57 @@
       }
     });
 
+    // Thumb Navigation Handlers
+    function goToWordIndex(idx, shouldScroll = true) {
+      if (!allSurahWords.length) return;
+      const clamped = Math.max(0, Math.min(allSurahWords.length - 1, idx));
+      currentWordGlobalIndex = clamped;
+      const item = allSurahWords[clamped];
+
+      onWordSelected(
+        item.el,
+        item.sNum,
+        item.aNum,
+        item.wPos,
+        item.arText,
+        item.translitText,
+        item.meaningText,
+        clamped
+      );
+
+      if (shouldScroll) {
+        // Scroll the word so it sits clearly above the 70vh thumb bar
+        const rect = item.el.getBoundingClientRect();
+        const targetY = window.scrollY + rect.top - (window.innerHeight * 0.38);
+        window.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
+      }
+    }
+
+    thumbNextBtn.addEventListener('click', () => {
+      const nextIdx = currentWordGlobalIndex < 0 ? 0 : currentWordGlobalIndex + 1;
+      goToWordIndex(nextIdx, true);
+    });
+
+    thumbPrevBtn.addEventListener('click', () => {
+      const prevIdx = currentWordGlobalIndex <= 0 ? 0 : currentWordGlobalIndex - 1;
+      goToWordIndex(prevIdx, true);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (surahModal.classList.contains('open')) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        thumbNextBtn.click();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        thumbPrevBtn.click();
+      }
+    });
+
     async function loadSurah(surahId) {
       currentSurahId = surahId;
+      allSurahWords = [];
+      currentWordGlobalIndex = -1;
       const meta = ALL_SURAHS.find(s => s.id === surahId);
 
       hdrSurahNum.textContent = meta.id;
@@ -906,6 +1062,7 @@
       cardMeta.textContent = `${meta.name} • ${meta.verses} Verses • Revelation: ${meta.type}`;
       
       bismillahText.style.display = (surahId === 9 || surahId === 1) ? 'none' : 'block';
+      wordNavCounter.textContent = `${surahId}:1`;
 
       versesContainer.innerHTML = '';
       loader.style.display = 'flex';
@@ -936,6 +1093,7 @@
 
     function renderVerses(verses, totalVerses) {
       versesContainer.innerHTML = '';
+      allSurahWords = [];
 
       verses.forEach(v => {
         const verseKey = v.verse_key;
@@ -981,9 +1139,20 @@
             const meaning = (w.translation && w.translation.text) ? w.translation.text : '';
             const wordPos = w.position;
 
+            const globalIdx = allSurahWords.length;
+            allSurahWords.push({
+              el: wordSpan,
+              sNum: currentSurahId,
+              aNum: verseNum,
+              wPos: wordPos,
+              arText: wordArabic,
+              translitText: translit,
+              meaningText: meaning
+            });
+
             wordSpan.addEventListener('click', (e) => {
               e.stopPropagation();
-              onWordSelected(wordSpan, currentSurahId, verseNum, wordPos, wordArabic, translit, meaning);
+              onWordSelected(wordSpan, currentSurahId, verseNum, wordPos, wordArabic, translit, meaning, globalIdx);
             });
 
             arLine.appendChild(wordSpan);
@@ -1004,12 +1173,17 @@
       updateProgressUI(totalVerses);
     }
 
-    function onWordSelected(el, sNum, aNum, wPos, arText, translitText, meaningText) {
+    function onWordSelected(el, sNum, aNum, wPos, arText, translitText, meaningText, globalIdx = -1) {
       if (currentActiveWordEl) {
         currentActiveWordEl.classList.remove('active-word');
       }
       currentActiveWordEl = el;
       el.classList.add('active-word');
+
+      if (globalIdx >= 0) {
+        currentWordGlobalIndex = globalIdx;
+      }
+      wordNavCounter.textContent = `${sNum}:${aNum}`;
 
       hudAr.textContent = arText;
       hudTranslit.textContent = translitText || '—';
@@ -1146,9 +1320,15 @@
       const curMeta = ALL_SURAHS.find(s => s.id === currentSurahId);
       const vNum = prompt(`Enter Verse number (1 - ${curMeta.verses}):`);
       if (vNum) {
-        const target = document.getElementById(`verse-${currentSurahId}:${parseInt(vNum)}`);
+        const parsedVerse = parseInt(vNum);
+        const target = document.getElementById(`verse-${currentSurahId}:${parsedVerse}`);
         if (target) {
           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const firstWordIdx = allSurahWords.findIndex(w => w.aNum === parsedVerse);
+          if (firstWordIdx >= 0) {
+            currentWordGlobalIndex = firstWordIdx - 1;
+            wordNavCounter.textContent = `${currentSurahId}:${parsedVerse}`;
+          }
         } else {
           alert('Verse not found in this Surah.');
         }
