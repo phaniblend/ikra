@@ -6,6 +6,7 @@
   <title>The Noble Quran - Reader</title>
   
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Noble Quran">
   <meta name="theme-color" content="#064e3b">
@@ -315,6 +316,10 @@
     .ayah-card.read {
       background: var(--read-tint);
       border-color: var(--read-border);
+    }
+
+    .ayah-card.resume-highlight {
+      box-shadow: 0 0 0 2.5px var(--accent-gold), 0 8px 20px rgba(245, 158, 11, 0.2);
     }
 
     .ayah-top-bar {
@@ -1018,6 +1023,41 @@
     const themeToggle = document.getElementById('theme-toggle');
     const jumpBtn = document.getElementById('jump-btn');
 
+    // Resolve Last Completed Ayah for iOS Home Screen Auto-Resume
+    function getLastCompletedBookmark() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('quran_last_completed_ayah') || 'null');
+        if (saved && saved.surahId && saved.ayahNum) {
+          return saved;
+        }
+      } catch (e) {}
+
+      // Fallback: derive latest completed verse from readAyahsMap if previously marked
+      const keys = Object.keys(readAyahsMap).filter(k => readAyahsMap[k]);
+      if (keys.length > 0) {
+        const lastKey = keys[keys.length - 1];
+        const [s, a] = lastKey.split(':').map(Number);
+        if (s && a) {
+          return { surahId: s, ayahNum: a, verseKey: lastKey };
+        }
+      }
+      return null;
+    }
+
+    function saveLastCompletedBookmark(verseKey) {
+      const [s, a] = verseKey.split(':').map(Number);
+      if (!s || !a) return;
+      const payload = { surahId: s, ayahNum: a, verseKey, updatedAt: Date.now() };
+      localStorage.setItem('quran_last_completed_ayah', JSON.stringify(payload));
+    }
+
+    // Ensure iOS Safari Home Screen Web Clip flushes state when backgrounded
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        localStorage.setItem('quran_read_ayahs', JSON.stringify(readAyahsMap));
+      }
+    });
+
     // Draggable Floating Footer Logic (Touch + Mouse + LocalStorage Persistence)
     (function initDraggableFooter() {
       let isDragging = false;
@@ -1040,7 +1080,6 @@
         return { left: clampedLeft, top: clampedTop };
       }
 
-      // Restore saved coordinates if present
       const savedPos = JSON.parse(localStorage.getItem('quran_thumb_bar_pos') || 'null');
       if (savedPos && typeof savedPos.left === 'number' && typeof savedPos.top === 'number') {
         requestAnimationFrame(() => applyClampedPosition(savedPos.left, savedPos.top));
@@ -1080,7 +1119,6 @@
           thumbFooter.classList.remove('dragging');
           const rect = thumbFooter.getBoundingClientRect();
           localStorage.setItem('quran_thumb_bar_pos', JSON.stringify({ left: rect.left, top: rect.top }));
-          // Suppress accidental click right after drag release
           setTimeout(() => { hasMoved = false; }, 50);
         }
       }
@@ -1090,7 +1128,6 @@
       window.addEventListener('pointerup', onPointerUp);
       window.addEventListener('pointercancel', onPointerUp);
 
-      // Block click events on child buttons if the gesture was a drag
       thumbFooter.addEventListener('click', (e) => {
         if (hasMoved) {
           e.stopPropagation();
@@ -1140,6 +1177,7 @@
 
       if (isRead) {
         readAyahsMap[verseKey] = true;
+        saveLastCompletedBookmark(verseKey);
         if (card) card.classList.add('read');
         if (cardBtn) {
           cardBtn.classList.add('is-read');
@@ -1228,11 +1266,39 @@
       }
     });
 
-    async function loadSurah(surahId) {
+    function scrollAndPrimeVerse(verseNum) {
+      const verseKey = `${currentSurahId}:${verseNum}`;
+      const targetCard = document.getElementById(`verse-${verseKey}`);
+      if (!targetCard) return;
+
+      // Prime thumb navigation so Next advances through or right after the completed Ayah
+      const verseWordIndices = allSurahWords
+        .map((w, idx) => (w.aNum === verseNum ? idx : -1))
+        .filter(idx => idx !== -1);
+
+      if (verseWordIndices.length > 0) {
+        // Set cursor to the last word of the completed Ayah so pressing Next starts the very next Ayah
+        currentWordGlobalIndex = verseWordIndices[verseWordIndices.length - 1];
+      }
+
+      activeVerseKey = verseKey;
+      syncCenterReadButton();
+
+      requestAnimationFrame(() => {
+        const rect = targetCard.getBoundingClientRect();
+        const targetY = window.scrollY + rect.top - (window.innerHeight * 0.28);
+        window.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
+
+        targetCard.classList.add('resume-highlight');
+        setTimeout(() => targetCard.classList.remove('resume-highlight'), 2200);
+      });
+    }
+
+    async function loadSurah(surahId, targetResumeAyah = null) {
       currentSurahId = surahId;
       allSurahWords = [];
       currentWordGlobalIndex = -1;
-      activeVerseKey = `${surahId}:1`;
+      activeVerseKey = `${surahId}:${targetResumeAyah || 1}`;
       const meta = ALL_SURAHS.find(s => s.id === surahId);
 
       hdrSurahNum.textContent = meta.id;
@@ -1268,6 +1334,10 @@
       }
 
       renderVerses(versesData, meta.verses);
+
+      if (targetResumeAyah && targetResumeAyah >= 1) {
+        scrollAndPrimeVerse(targetResumeAyah);
+      }
     }
 
     function renderVerses(verses, totalVerses) {
@@ -1497,7 +1567,12 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       openDatabase().then(() => {
-        loadSurah(1);
+        const bookmark = getLastCompletedBookmark();
+        if (bookmark) {
+          loadSurah(bookmark.surahId, bookmark.ayahNum);
+        } else {
+          loadSurah(1);
+        }
       });
     });
   </script>
