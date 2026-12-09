@@ -1032,7 +1032,6 @@
         }
       } catch (e) {}
 
-      // Fallback: derive latest completed verse from readAyahsMap if previously marked
       const keys = Object.keys(readAyahsMap).filter(k => readAyahsMap[k]);
       if (keys.length > 0) {
         const lastKey = keys[keys.length - 1];
@@ -1051,7 +1050,6 @@
       localStorage.setItem('quran_last_completed_ayah', JSON.stringify(payload));
     }
 
-    // Ensure iOS Safari Home Screen Web Clip flushes state when backgrounded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         localStorage.setItem('quran_read_ayahs', JSON.stringify(readAyahsMap));
@@ -1246,6 +1244,15 @@
     }
 
     thumbNextBtn.addEventListener('click', () => {
+      if (!allSurahWords.length) return;
+
+      // When on the last word of the last Ayah of the Surah, advance to the next Surah's first Ayah, first word
+      if (currentWordGlobalIndex >= allSurahWords.length - 1) {
+        const nextSurahId = currentSurahId < ALL_SURAHS.length ? currentSurahId + 1 : 1;
+        loadSurah(nextSurahId, null, true);
+        return;
+      }
+
       const nextIdx = currentWordGlobalIndex < 0 ? 0 : currentWordGlobalIndex + 1;
       goToWordIndex(nextIdx, true, true);
     });
@@ -1271,13 +1278,11 @@
       const targetCard = document.getElementById(`verse-${verseKey}`);
       if (!targetCard) return;
 
-      // Prime thumb navigation so Next advances through or right after the completed Ayah
       const verseWordIndices = allSurahWords
         .map((w, idx) => (w.aNum === verseNum ? idx : -1))
         .filter(idx => idx !== -1);
 
       if (verseWordIndices.length > 0) {
-        // Set cursor to the last word of the completed Ayah so pressing Next starts the very next Ayah
         currentWordGlobalIndex = verseWordIndices[verseWordIndices.length - 1];
       }
 
@@ -1294,7 +1299,7 @@
       });
     }
 
-    async function loadSurah(surahId, targetResumeAyah = null) {
+    async function loadSurah(surahId, targetResumeAyah = null, autoSelectFirstWord = false) {
       currentSurahId = surahId;
       allSurahWords = [];
       currentWordGlobalIndex = -1;
@@ -1312,6 +1317,10 @@
       versesContainer.innerHTML = '';
       loader.style.display = 'flex';
       updateProgressUI(meta.verses);
+
+      if (autoSelectFirstWord) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
 
       let versesData = null;
       try {
@@ -1335,7 +1344,9 @@
 
       renderVerses(versesData, meta.verses);
 
-      if (targetResumeAyah && targetResumeAyah >= 1) {
+      if (autoSelectFirstWord && allSurahWords.length > 0) {
+        goToWordIndex(0, true, true);
+      } else if (targetResumeAyah && targetResumeAyah >= 1) {
         scrollAndPrimeVerse(targetResumeAyah);
       }
     }
